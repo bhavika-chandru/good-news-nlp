@@ -76,8 +76,35 @@
 - The two disagree on 800 of 3,860 pairs (21%).
 - Ensemble (equal-weight average, nothing tuned) vs DeBERTa: +2.3 points, CI [+1.3, +3.2], McNemar 177 vs 90. Significant.
 
+## Error analysis (120 ensemble errors: 60 most confident, 60 random)
+- - Labels drafted with an LLM and reviewed by me (5 of 120 changed).
+- - Main categories: curiosity_gap 27%, more_specific 24%, length_or_style 18%, reader_address 12%.
+- Curiosity gaps cut both ways: a vague tease often beat a headline with hard numbers, but not always. The model can't tell which will happen.
+- Negativity was rarely the reason: 5 negative winners vs 7 positive. Positive headlines can win.
+- Headlines about the writer's own feelings ("can't stop smiling", "in tears") lost repeatedly.
+- Only 5 errors were near-identical wording, so most errors are real misjudgements, not noise.
+
+## Part B: headline rewriter (176 held-out test stories)
+- Generator Qwen2.5-3B-Instruct. Selector = DeBERTa (train+val); evaluator = Qwen 1.5B LoRA (train+val), never used for picking.
+- Original = the best human headline of each story (the A/B winner). Judge score = P(rewrite beats original), 0.5 = as good.
+
+| Method | Judge | Beats orig. | Negativity | Non-negative | Contradicted |
+|---|---|---|---|---|---|
+| Original human | 0.50 | - | 0.114 | 53% | - |
+| Simple prompt | 0.19 | 9% | 0.051 | 90% | 28% |
+| Guided prompt | 0.21 | 17% | 0.074 | 78% | 7% |
+| Best of 5 | 0.28 | 23% | 0.017 | 98% | 0.6% |
+| Best of 10 | 0.36 | 31% | 0.015 | 99% | 0.6% |
+| Best of 20 | 0.38 | 34% | 0.014 | 99% | 0.6% |
+
+- Best-of-20 vs simple prompt: +19 points, CI [+14, +24]. Reranking works; prompting alone barely helps.
+- The simple "make it positive" prompt contradicts the story 28% of the time.
+- Cost of the negativity filter: 3.5 points, CI [+1.1, +6.3]. Cost of the faithfulness filter: 1.8 points, CI [+0.6, +3.5].
+- N 10 to 20: +2 points, not significant (diminishing returns).
+- Clickbait creep: 21% of best-of-20 picks contain "won't believe" (1% of human headlines), 44% start with "You". The judges, trained on 2013-2015 Upworthy, reward curiosity-gap templates; NLI does not catch vague headlines.
+- Guided prompt took "speak to the reader" too literally ("You Reader", "Directly You").
+
 ## To do
-- Error analysis: 100+ ensemble errors, categorised.
-- Part B: headline rewriter (engaging, non-negative, faithful).
+- Rewriter v2: informativeness constraint against clickbait.
 - Final evaluation on the held-out test split and the confirmatory file.
 - Demo, Docker, report, video.
