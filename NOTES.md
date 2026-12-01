@@ -77,8 +77,8 @@
 - Ensemble (equal-weight average, nothing tuned) vs DeBERTa: +2.3 points, CI [+1.3, +3.2], McNemar 177 vs 90. Significant.
 
 ## Error analysis (120 ensemble errors: 60 most confident, 60 random)
-- - Labels drafted with an LLM and reviewed by me (5 of 120 changed).
-- - Main categories: curiosity_gap 27%, more_specific 24%, length_or_style 18%, reader_address 12%.
+- Labels drafted with an LLM and reviewed by me (5 of 120 changed).
+- Main categories: curiosity_gap 27%, more_specific 24%, length_or_style 18%, reader_address 12%.
 - Curiosity gaps cut both ways: a vague tease often beat a headline with hard numbers, but not always. The model can't tell which will happen.
 - Negativity was rarely the reason: 5 negative winners vs 7 positive. Positive headlines can win.
 - Headlines about the writer's own feelings ("can't stop smiling", "in tears") lost repeatedly.
@@ -104,7 +104,13 @@
 - Clickbait creep: 21% of best-of-20 picks contain "won't believe" (1% of human headlines), 44% start with "You". The judges, trained on 2013-2015 Upworthy, reward curiosity-gap templates; NLI does not catch vague headlines.
 - Guided prompt took "speak to the reader" too literally ("You Reader", "Directly You").
 
+## Part B v2: informativeness constraint
+- Filter: at least 2 content words shared with story/original, no template phrases, "you" at most once. Candidates reused from v1.
+- Template rate (wider phrase list than the "won't believe" count above) 31% -> 6%; shared words 1.8 -> 2.4; "you" per headline 1.02 -> 0.74; negativity and contradiction unchanged.
+- Cost: -13 points of judge score, CI [-17, -9] (-23 on the 98 stories where the pick changed).
+- Within v1 picks, template headlines scored 0.57 vs 0.29 for non-template: the judge rewards clickbait, so its score is not a pure quality measure. Motivates human evaluation.
+- Limitations: some templates still slip through ("You'll never guess", "Discover"); 26 stories fell back (no candidate passed every filter).
+
 ## To do
-- Rewriter v2: informativeness constraint against clickbait.
 - Final evaluation on the held-out test split and the confirmatory file.
 - Demo, Docker, report, video.
