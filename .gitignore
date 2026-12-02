@@ -10,3 +10,5 @@ outputs/
 *.pt
 *.safetensors
 .pytest_cache/
+models/deberta_judge/
+

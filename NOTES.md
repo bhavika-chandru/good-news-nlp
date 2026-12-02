@@ -28,6 +28,8 @@
 - Bug: transformers 5 loaded DeBERTa in float16 by default, giving NaN loss and constant predictions. Fixed by loading with dtype=torch.float32.
 - Colab disconnected several times (free GPU limits). Notebooks now save each run as it finishes and skip finished runs on restart; long runs moved to Kaggle (Save & Run All runs in the background).
 
+Demo check (Qwen 0.5B, "Meet A Guy Who Makes A Living Making America Look Bad"): NLI flagged 5 of 6 candidates as contradictions (≥0.99), including "Fixes Our Broken Immigration System". The sixth ("Meet a Diplomat Who Sells His Nation's Image") passed with 0.01 although the diplomat is invented. The contradiction check misses unsupported additions (neutral); requiring entailment would catch them but is too strict for short headlines. Limitation for the report.
+
 ### Multi-seed runs (6 runs, 3 epochs each, best epoch kept)
 
 | Learning rate | Seed 42 | Seed 43 | Seed 44 | Mean ± std |
