@@ -111,6 +111,23 @@
 - Within v1 picks, template headlines scored 0.57 vs 0.29 for non-template: the judge rewards clickbait, so its score is not a pure quality measure. Motivates human evaluation.
 - Limitations: some templates still slip through ("You'll never guess", "Discover"); 26 stories fell back (no candidate passed every filter).
 
+## Final evaluation (trained on all train+val; evaluated once)
+- Confirmatory file: 16,862 clean tests; 8,121 dropped because the story also appears in the exploratory file (re-tests). 11,761 significant pairs in 2,488 stories.
+
+| Model | CV (dev) | Test split (728) | Confirmatory (11,761) |
+|---|---|---|---|
+| Negativity | 0.531 | 0.536 | 0.519 [0.508, 0.531] |
+| TF-IDF | 0.641 | 0.646 | 0.644 [0.632, 0.656] |
+| Embeddings | 0.699 | 0.724 | 0.709 [0.698, 0.720] |
+| DeBERTa | 0.752 | 0.751 | 0.753 [0.743, 0.764] |
+| LLM LoRA | 0.753 | 0.755 | 0.772 [0.761, 0.782] |
+| Ensemble | 0.774 | 0.760 | 0.774 [0.764, 0.785] |
+
+- Confirmatory accuracies match cross-validation within about 2 points for every model: no leakage or overfitting to development data.
+- DeBERTa vs embeddings: +4.4, CI [+3.3, +5.6]. Ensemble vs DeBERTa: +2.1, CI [+1.6, +2.6].
+- LLM LoRA vs DeBERTa: +1.8, CI [+0.8, +2.8], significant on confirmatory (tied in CV). Final models had ~25% more training data than CV folds; possible reason, not tested.
+- Ensemble vs LLM LoRA: +0.3, CI [-0.6, +1.1], not significant. On new data the ensemble adds nothing over the LLM alone; best single model = LLM LoRA. DeBERTa chosen for the demo (8x smaller, faster, 1.8 points lower).
+- Test split agrees but is imprecise (about ±4 points, 176 stories).
+
 ## To do
-- Final evaluation on the held-out test split and the confirmatory file.
 - Demo, Docker, report, video.
