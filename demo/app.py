@@ -37,8 +37,8 @@ tab_compare, tab_rewrite, tab_results = st.tabs(["Compare two headlines", "Rewri
 with tab_compare:
     st.subheader("Which headline gets more clicks?")
     c1, c2 = st.columns(2)
-    a = c1.text_area("Headline A", "A School In Switzerland Tried An Experiment. They Might Be The World's Luckiest Children.")
-    b = c2.text_area("Headline B", "A School In Switzerland Tried An Experiment With Some Kids, And I Just Can't Stop Smiling")
+    a = c1.text_area("Headline A", "Real Talk: Maybe This Orangutan Wouldn't Look So Sad If We Would Just Stop Wrecking Her Home")
+    b = c2.text_area("Headline B", "A Hilarious Note About Orangutans That Might Just Hit Too Close To Home")
     if st.button("Compare", type="primary") and a.strip() and b.strip():
         r = dm.compare(a, b)
         winner = "A" if r["prob_a"] >= 0.5 else "B"

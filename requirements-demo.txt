@@ -1,0 +1,8 @@
+pandas>=2.0
+numpy>=1.24
+transformers>=4.41
+sentencepiece
+protobuf
+vaderSentiment>=3.3
+streamlit>=1.35
+scikit-learn>=1.3
