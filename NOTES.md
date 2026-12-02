@@ -28,8 +28,6 @@
 - Bug: transformers 5 loaded DeBERTa in float16 by default, giving NaN loss and constant predictions. Fixed by loading with dtype=torch.float32.
 - Colab disconnected several times (free GPU limits). Notebooks now save each run as it finishes and skip finished runs on restart; long runs moved to Kaggle (Save & Run All runs in the background).
 
-Demo check (Qwen 0.5B, "Meet A Guy Who Makes A Living Making America Look Bad"): NLI flagged 5 of 6 candidates as contradictions (≥0.99), including "Fixes Our Broken Immigration System". The sixth ("Meet a Diplomat Who Sells His Nation's Image") passed with 0.01 although the diplomat is invented. The contradiction check misses unsupported additions (neutral); requiring entailment would catch them but is too strict for short headlines. Limitation for the report.
-
 ### Multi-seed runs (6 runs, 3 epochs each, best epoch kept)
 
 | Learning rate | Seed 42 | Seed 43 | Seed 44 | Mean ± std |
@@ -131,5 +129,17 @@ Demo check (Qwen 0.5B, "Meet A Guy Who Makes A Living Making America Look Bad"):
 - Ensemble vs LLM LoRA: +0.3, CI [-0.6, +1.1], not significant. On new data the ensemble adds nothing over the LLM alone; best single model = LLM LoRA. DeBERTa chosen for the demo (8x smaller, faster, 1.8 points lower).
 - Test split agrees but is imprecise (about ±4 points, 176 stories).
 
+## Demo
+- Streamlit app (`demo/app.py`): compare two headlines, rewrite a headline, final results. Judge = DeBERTa trained on train+val (`notebooks/09_train_demo_model.ipynb`), 184M parameters, 746 MB.
+- Default example is a held-out test pair (orangutan headlines; the humorous one won 1.62% vs 0.17%). The first default was a training pair, which the model had memorised (98% confident), so it was replaced.
+- Speed on a laptop CPU: about 1.6 s per comparison; about 50 s to generate and check 6 rewrites with Qwen2.5-0.5B.
+- Bug fixed: with the NLI check off, every candidate was marked "faithful". Now the column only appears when the check runs.
+- Demo check (Qwen 0.5B, "Meet A Guy Who Makes A Living Making America Look Bad"): NLI flagged 5 of 6 candidates as contradictions (≥0.99), including "Fixes Our Broken Immigration System". The sixth ("Meet a Diplomat Who Sells His Nation's Image") passed with 0.01 although the diplomat is invented. The contradiction check misses unsupported additions (neutral); requiring entailment would catch them but is too strict for short headlines. Limitation for the report.
+
+## Docker
+- CPU-only image (python:3.11-slim, CPU PyTorch, demo-only requirements in `requirements-demo.txt`). Judge mounted as a volume, not baked into the image.
+- First build failed at runtime: scikit-learn was missing from the demo requirements (used for stop words). Fixed.
+- About 1 s per comparison inside the container.
+
 ## To do
-- Demo, Docker, report, video.
+- Report, video.
