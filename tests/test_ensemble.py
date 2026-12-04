@@ -9,7 +9,8 @@ def test_average_of_two_models(tmp_path):
     base = {"test_id": ["t1", "t2"], "story_group": ["g1", "g2"], "headline_a": ["a", "c"],
             "headline_b": ["b", "d"], "label": [1, 0]}
     f1, f2 = tmp_path / "m1.csv", tmp_path / "m2.csv"
-    pd.DataFrame({**base, "prob_a_wins": [0.9, 0.6], "prediction": [1, 1], "correct": [True, False]}).to_csv(f1, index=False)
+    pd.DataFrame({**base, "prob_a_wins": [0.9, 0.6], "prediction": [1, 1],
+                  "correct": [True, False]}).to_csv(f1, index=False)
     # Second file in a different row order: rows must be matched by pair, not position.
     pd.DataFrame({**{k: v[::-1] for k, v in base.items()}, "prob_a_wins": [0.2, 0.3],
                   "prediction": [0, 0], "correct": [True, False]}).to_csv(f2, index=False)

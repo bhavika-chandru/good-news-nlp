@@ -5,8 +5,8 @@
 # Open:   http://localhost:8501
 #
 # The trained click judge (models/deberta_judge, ~750 MB) is not in the repo or the image.
-# Train it with notebooks/09_train_demo_model.ipynb and mount it as shown above.
-# Qwen2.5-0.5B and the NLI model download from Hugging Face on first use.
+# Train it with `python -m src.training --model deberta --final` (GPU) or notebook 09,
+# then mount it as shown above. Qwen2.5-0.5B and the NLI model download on first use.
 
 FROM python:3.11-slim
 
@@ -23,8 +23,10 @@ COPY requirements-demo.txt .
 RUN pip install --no-cache-dir -r requirements-demo.txt
 
 COPY src/ src/
-COPY demo/ demo/
+COPY models/*.py models/
+COPY app.py .
 COPY reports/final_results.csv reports/final_results.csv
 
 EXPOSE 8501
-CMD ["streamlit", "run", "demo/app.py", "--server.address=0.0.0.0", "--server.port=8501"]
+HEALTHCHECK CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')"
+CMD ["streamlit", "run", "app.py", "--server.address=0.0.0.0", "--server.port=8501", "--browser.gatherUsageStats=false"]

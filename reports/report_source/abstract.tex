@@ -1,0 +1,19 @@
+This project was inspired by Hans Rosling's \emph{Factfulness}, which
+argues that most people see the world as worse than it is, partly
+because news media push dramatic, negative stories. If headline A/B
+tests reward negativity, newsrooms are trained to publish more of it.
+Using real headline experiments from the Upworthy Research Archive, I
+ask whether NLP models can predict which of two headlines for the same
+story won its test, and whether headlines can be rewritten to win
+without being negative or unfaithful. I build 4,588 statistically
+significant headline pairs, split by story to prevent leakage, and
+compare a negativity rule, TF-IDF, sentence embeddings, a fine-tuned
+DeBERTa-v3 cross-encoder and a LoRA-tuned Qwen2.5-1.5B. On 11,761
+held-out confirmatory pairs, negativity alone reaches 0.519 accuracy,
+DeBERTa 0.753 and the LoRA model 0.772. For rewriting, reranking 20
+generated candidates beats the winning human headline in 34\% of stories
+with 0.6\% contradictions, but the click model rewards curiosity-gap
+clickbait; an informativeness filter cuts clickbait from 31\% to 6\% at
+a cost of 13 points of predicted win rate. An analysis of 120 errors
+shows that ambiguity about curiosity gaps and specificity, not
+negativity, limits prediction.

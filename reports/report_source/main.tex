@@ -1,0 +1,33 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2cm]{geometry}
+\usepackage{microtype,graphicx,booktabs,longtable,array,calc,amsmath,amssymb,xcolor,caption,enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{newunicodechar,etoolbox}
+\newunicodechar{−}{\ensuremath{-}}
+\newunicodechar{×}{\ensuremath{\times}}
+\newunicodechar{±}{\ensuremath{\pm}}
+\newunicodechar{≥}{\ensuremath{\geq}}
+\newunicodechar{½}{\ensuremath{\tfrac12}}
+\newunicodechar{·}{\textperiodcentered}
+\newunicodechar{’}{'}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\setlist{itemsep=1pt,topsep=3pt}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{3pt}\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.1}
+\setlength{\LTpre}{4pt}\setlength{\LTpost}{4pt}
+\AtBeginEnvironment{longtable}{\small}
+
+\title{\vspace{-1.2cm}\textbf{Making Good News Win:\\ Predicting and Rewriting Winning Headlines from Real A/B Tests}}
+\author{Bhavika Chandru\\ \small NLP Final Project, Prof.\ Benjamin Dallard, AIDAMS (ESSEC \& CentraleSup\'elec)\\ \small Code: \url{https://github.com/bhavika-chandru/good-news-nlp}}
+\date{December 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+\input{abstract.tex}
+\end{abstract}
+\input{body.tex}
+\end{document}

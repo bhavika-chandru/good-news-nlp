@@ -155,14 +155,16 @@ def story_groups(pairs: pd.DataFrame) -> dict:
     """
     parent: dict = {}
 
-    def find(x):
+    def find(x: tuple) -> tuple:
+        """Root of x's group, with path compression."""
         parent.setdefault(x, x)
         while parent[x] != x:
             parent[x] = parent[parent[x]]
             x = parent[x]
         return x
 
-    def union(x, y):
+    def union(x: tuple, y: tuple) -> None:
+        """Merge the groups of x and y."""
         parent[find(x)] = find(y)
 
     for test_id in pairs["test_id"].unique():

@@ -15,6 +15,8 @@ Settings are the ones fixed earlier (TF-IDF C = 1, embeddings C = 0.01);
 nothing is tuned here.
 """
 
+from __future__ import annotations
+
 import argparse
 import glob
 import os
@@ -31,7 +33,8 @@ OUT = "data/processed/final_predictions_{model}_{eval_set}.csv"
 MODEL_ORDER = ["negativity", "tfidf", "embedding", "deberta", "llm_lora", "ensemble"]
 
 
-def eval_sets() -> dict:
+def eval_sets() -> tuple[dict[str, pd.DataFrame], pd.DataFrame]:
+    """Held-out evaluation sets (test split, confirmatory if built) and the train+val pairs."""
     pairs = pd.read_csv(PAIRS)
     sets = {"test": pairs[pairs["split"] == "test"].reset_index(drop=True)}
     if os.path.exists(CONFIRMATORY):
@@ -39,7 +42,8 @@ def eval_sets() -> dict:
     return sets, pairs[pairs["split"] != "test"].reset_index(drop=True)
 
 
-def save(df: pd.DataFrame, probs, model: str, eval_set: str) -> float:
+def save(df: pd.DataFrame, probs: np.ndarray, model: str, eval_set: str) -> float:
+    """Write one prediction file in the shared format and return its accuracy."""
     out = df[["test_id", "story_group", "headline_a", "headline_b", "label"]].copy()
     out["prob_a_wins"] = probs
     out["prediction"] = (out["prob_a_wins"] > 0.5).astype(int)
@@ -49,6 +53,7 @@ def save(df: pd.DataFrame, probs, model: str, eval_set: str) -> float:
 
 
 def predict() -> None:
+    """Train the three CPU models on train+val and predict every held-out set."""
     from models import embedding_model   # needs sentence-transformers
     sets, train = eval_sets()
     print(f"Training on {len(train)} train+val pairs; evaluating on: "
@@ -68,12 +73,13 @@ def predict() -> None:
         results = {
             "negativity": save(df, np.array(neg, float), "negativity", name),
             "tfidf": save(df, tfidf.predict_proba(baseline_tfidf.pair_features(df, vec))[:, 1], "tfidf", name),
-            "embedding": save(df, emb.predict_proba(embedding_model.pair_features(df, lookup))[:, 1], "embedding", name),
+            "embedding": save(df, emb.predict_proba(embedding_model.pair_features(df, lookup))[:, 1],
+                              "embedding", name),
         }
         print(f"\n{name}: " + ", ".join(f"{k} {v:.3f}" for k, v in results.items()))
 
 
-def story_ci(df: pd.DataFrame, n_boot: int = 2000, seed: int = 0):
+def story_ci(df: pd.DataFrame, n_boot: int = 2000, seed: int = 0) -> tuple[float, float, float]:
     """Accuracy with a 95% CI from resampling whole stories."""
     g = df.groupby("story_group")["correct"].agg(["sum", "count"]).to_numpy()
     rng = np.random.default_rng(seed)
@@ -83,6 +89,7 @@ def story_ci(df: pd.DataFrame, n_boot: int = 2000, seed: int = 0):
 
 
 def report() -> None:
+    """Accuracy with story-bootstrap CIs for every final prediction file; writes reports/final_results.csv."""
     rows = []
     for path in sorted(glob.glob("data/processed/final_predictions_*.csv")):
         stem = os.path.basename(path)[len("final_predictions_"):-4]

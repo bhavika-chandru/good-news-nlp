@@ -9,8 +9,9 @@ data:
   processed_dir: data/processed
 
 filtering:
-  # Tests flagged by the archive authors as having likely broken randomisation
-  # (25 Jun 2013 to 10 Jan 2014, column `problem` = 1). We drop them.
+  # Tests created 25 Jun 2013 to 10 Jan 2014 may have broken randomisation
+  # (documented by the archive authors). This release has no flag column,
+  # so they are dropped by date.
   drop_problem_tests: true
   # Keep only tests where every package used the same image, so any CTR
   # difference comes from the headline text.
@@ -21,7 +22,52 @@ filtering:
   alpha: 0.05
 
 split:
-  # Split by test ID so no story appears in more than one split.
+  # Split by story group (tests linked by a shared headline or lede), so no
+  # story appears in more than one split.
   train: 0.7
   val: 0.15
   test: 0.15
+
+training:
+  # Model B: DeBERTa-v3 cross-encoder. lr and epochs chosen on validation
+  # (2 learning rates x 3 seeds); the last epoch is kept.
+  deberta:
+    model_name: microsoft/deberta-v3-base
+    max_length: 64
+    batch_size: 16
+    grad_accumulation: 1
+    learning_rate: 1.0e-5
+    weight_decay: 0.01
+    warmup_ratio: 0.1
+    epochs: 3
+    output_dir: models/deberta_judge
+
+  # Model C: Qwen2.5-1.5B-Instruct with LoRA adapters (effective batch 16).
+  lora:
+    model_name: Qwen/Qwen2.5-1.5B-Instruct
+    max_length: 160
+    batch_size: 8
+    grad_accumulation: 2
+    learning_rate: 1.0e-4
+    weight_decay: 0.0
+    warmup_ratio: 0.1
+    epochs: 1
+    lora_r: 16
+    lora_alpha: 32
+    lora_dropout: 0.05
+    target_modules: [q_proj, k_proj, v_proj, o_proj]
+    output_dir: models/llm_lora_judge
+
+evaluation:
+  # Story-level paired bootstrap for confidence intervals.
+  n_bootstrap: 5000
+
+rewriting:
+  # Part B settings used in notebooks 06 and 07 (generator on GPU).
+  generator: Qwen/Qwen2.5-3B-Instruct
+  nli_model: MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli
+  n_candidates: 20
+  temperature: 0.9
+  top_p: 0.95
+  max_new_tokens: 40
+  max_contradiction: 0.3

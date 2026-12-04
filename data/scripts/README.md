@@ -1,8 +1,25 @@
 # Getting the data
 
-1. Go to https://osf.io/jd64p/ and open `upworthy-archive-datasets/`.
-2. Download `upworthy-archive-exploratory-packages-03.12.2020.csv` into `data/raw/`.
-3. Download the confirmatory file too, but do not open or analyse it until the final evaluation.
-4. Run the data check: `python -m src.preprocessing --config configs/config.yaml`
+The project uses the Upworthy Research Archive (Matias et al., 2021, *Scientific Data* 8:195, CC BY 4.0), hosted at https://osf.io/jd64p/.
 
-The archive is published by Cornell University under CC BY 4.0. Cite Matias et al. (2021), *Scientific Data* 8:195.
+**Automatic:**
+
+```bash
+python data/scripts/download_data.py                 # exploratory file (development)
+python data/scripts/download_data.py --confirmatory  # also the confirmatory file (final evaluation only)
+```
+
+**By hand (if OSF blocks the script):** open https://osf.io/jd64p/, go to `upworthy-archive-datasets/` and download
+
+- `upworthy-archive-exploratory-packages-03.12.2020.csv`
+- `upworthy-archive-confirmatory-packages-03.12.2020.csv`
+
+into `data/raw/`. Do not open or analyse the confirmatory file until the final evaluation.
+
+**Then build the pairs:**
+
+```bash
+python -m src.preprocessing --config configs/config.yaml   # data/processed/pairs_*.csv
+python -m src.make_folds                                    # 5 folds by story for cross-validation
+python -m src.make_confirmatory                             # final evaluation pairs
+```

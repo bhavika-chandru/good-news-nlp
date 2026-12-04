@@ -1,7 +1,8 @@
 .venv/
 .git/
 data/
-models/
+models/deberta_judge/
+models/llm_lora_judge/
 notebooks/
 tests/
 __pycache__/

@@ -1,0 +1,9 @@
+variant,stories,eval_win_vs_original,share_beating_original,negativity,share_non_negative,entailment,share_contradicted,words
+original_human,176,0.5,0.0,0.114,0.534,,,15.307
+simple_prompt,176,0.19,0.085,0.051,0.898,0.487,0.284,12.614
+guided_greedy,176,0.213,0.17,0.074,0.784,0.383,0.074,10.438
+best_of_5,176,0.277,0.233,0.017,0.983,0.348,0.006,10.642
+best_of_10,176,0.359,0.312,0.015,0.989,0.33,0.006,10.767
+best_of_20,176,0.379,0.335,0.014,0.989,0.327,0.006,10.864
+best_of_20_no_faithfulness_filter,176,0.398,0.364,0.014,0.989,0.311,0.08,10.818
+best_of_20_no_negativity_filter,176,0.415,0.392,0.065,0.801,0.362,0.0,11.08

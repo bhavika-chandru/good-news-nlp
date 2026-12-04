@@ -1,0 +1,946 @@
+\section{Introduction}
+
+In \emph{Factfulness}, Rosling et al.~(2018) show that most people,
+including highly educated ones, answer basic questions about global
+trends in poverty, health and population worse than chance, and
+systematically believe the world is worse than the data say. One cause
+they name is the ``negativity instinct'', fed by news media that select
+dramatic, frightening stories. Online, this selection is partly
+automated. Outlets choose headlines with A/B tests: several versions are
+shown to random readers and the one with the highest click-through rate
+(CTR) is kept. Robertson et al.~(2023) analysed the Upworthy archive and
+found that, for a headline of average length, each additional negative
+word raised CTR by 2.3\%. If optimising for clicks rewards negativity,
+the tools newsrooms use push them towards the distorted picture Rosling
+describes.
+
+This project studies the problem from both sides, as a behavioural data
+science question: the A/B tests record what real readers chose, and the
+models try to learn the language behind those choices.
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{RQ1 (prediction).} Given two headlines written for the same
+  story and tested against each other, how accurately can models of
+  increasing capacity predict the winner, and how much of this does
+  negativity explain?
+\item
+  \textbf{RQ2 (generation).} Can a headline be rewritten so that it is
+  predicted to beat the original, while being no more negative, faithful
+  to the story and not empty clickbait?
+\item
+  \textbf{RQ3 (failure modes).} When the best models are wrong, what
+  kind of headline differences are they missing?
+\end{itemize}
+
+My contributions are: (1) a leakage-free pairwise benchmark built from
+the Upworthy archive, split by story group; (2) a comparison of two
+baselines and three architectures with story-level significance tests,
+six ablations and a once-only evaluation on the archive's confirmatory
+release; (3) a categorised analysis of 120 model errors; (4) a generate,
+filter and rerank rewriting pipeline, with evidence that a click model
+used as a reward drifts towards clickbait, and a filter that limits
+this; and (5) a tested, documented repository with a Streamlit demo and
+a Docker image.
+
+\section{Related work}
+
+\textbf{Negativity and headline testing.} Rosling et al.~(2018) link
+public pessimism to news that favours negative events. Robertson et
+al.~(2023) measured the effect directly on 22,743 Upworthy experiments:
+negative words raised CTR and positive words lowered it. The Upworthy
+Research Archive (Matias et al., 2021) released 32,487 headline
+experiments run in 2013 to 2015, split into an exploratory file for
+development and a confirmatory file reserved for confirming findings.
+Kuiken et al.~(2017) studied which headline features win A/B tests at a
+Dutch news platform, and Hagar and Diakopoulos (2019) describe how
+newsrooms use headline testing. These studies explain clicks with
+hand-picked features; I instead ask how much of the outcome a model can
+learn from the full wording.
+
+\textbf{Comparing two texts.} Bi-encoders embed each text separately and
+compare the vectors (Reimers and Gurevych, 2019); cross-encoders read
+both texts together and usually rank better (Nogueira and Cho, 2019). I
+use bge-small (Xiao et al., 2023) as a bi-encoder and DeBERTa-v3 (He et
+al., 2023) as a cross-encoder. LoRA (Hu et al., 2022) adapts a large
+language model by training small low-rank matrices; I apply it to
+Qwen2.5 (Qwen Team, 2024). VADER (Hutto and Gilbert, 2014) provides the
+lexicon-based negativity score used by the baseline and the rewriting
+filters.
+
+\textbf{Faithfulness and clickbait.} Generated text often contains
+content not supported by its source (Maynez et al., 2020). Natural
+language inference (NLI) models are a standard way to detect such
+inconsistencies (Laban et al., 2022). Clickbait detection treats
+curiosity gaps and reader-directed teasers as a recognisable style
+(Chakraborty et al., 2016), which I use to define the template filter.
+
+\textbf{Optimising against a learned reward.} Selecting the best of N
+samples under a learned reward model raises the reward but, past a
+point, exploits the reward model's flaws instead of improving true
+quality (Gao et al., 2023). My Part B finding, that a click model
+rewards clickbait templates, is a small instance of this effect.
+
+\section{Methodology}
+
+\subsection{Dataset and preprocessing}
+
+Each row of the archive is a ``package'': one headline variant in one
+test, with its impressions and clicks. All development used the
+exploratory file (03.12.2020 release). The confirmatory file was opened
+once, for the final evaluation.
+
+\textbf{Filtering.} The archive documents a period (25 June 2013 to 10
+January 2014) when randomisation may have failed. This release has no
+flag column, so I dropped tests created in that window by date (1,050
+tests, 4,278 packages). I kept only tests in which every package used
+the same image, so that CTR differences come from the text, and dropped
+repeated headlines within a test (7,586 image-only variants). The
+\texttt{excerpt} field is mostly a site-wide tagline and was not used;
+the \texttt{lede} (HTML stripped) is kept as the story text for the
+faithfulness check in Part B. Readers did not see it during the tests.
+
+\textbf{Pairs and labels.} Within each test, every two headlines form a
+pair, labelled by which had the higher CTR. I kept a pair only if both
+headlines had at least 1,000 impressions and a two-proportion z-test
+gave p \textless{} 0.05. Pairs with no real difference carry no signal;
+keeping them would cap every model near chance. This gives 4,588 pairs
+from 1,289 tests.
+
+\textbf{Splitting by story.} Upworthy often re-tested the same story in
+a new test. A first split by test put 67 validation pairs in stories
+also seen in training. I therefore linked tests that share a headline or
+lede with union-find and split by these story groups, with zero story
+overlap between splits. I also found that pandas 3.0.5 and 3.1.1 ordered
+tied values differently, which silently changed the split; stable sorts
+and explicit tie-breaks fixed this, and a unit test checks that
+shuffling the input rows gives the same split.
+
+\textbf{Confirmatory set.} The confirmatory file was cleaned in the same
+way. Of 16,862 clean tests, 8,121 were dropped because their story also
+appears in the exploratory file. The rest give 11,761 significant pairs
+in 2,488 stories that no model saw during development.
+
+\begin{longtable}[]{@{}llll@{}}
+\toprule\noalign{}
+Split & Pairs & Stories & Used for \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Train & 3,212 & 826 & Training; 5-fold CV \\
+Validation & 648 & 174 & Hyperparameter choice; 5-fold CV \\
+Test & 728 & 176 & Final evaluation; Part B \\
+Confirmatory & 11,761 & 2,488 & Final evaluation, once \\
+\end{longtable}
+
+\subsection{Model architectures (Part A)}
+
+Every model outputs P(A wins) for a pair (A, B), and every model gives
+the same answer whichever headline is shown first. The models go from no
+learning, to word counts, to meaning without interaction, to full
+interaction between the two headlines.
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Baseline 1: negativity rule.} VADER gives each headline a
+  negative-word share. The more negative headline is predicted to win;
+  ties (about 37\% of pairs) are broken by a seeded coin flip. This
+  tests the negativity hypothesis directly, with no training.
+\item
+  \textbf{Baseline 2: TF-IDF + logistic regression.} Word unigram and
+  bigram TF-IDF (min\_df = 2, sublinear term frequency) for each
+  headline. The feature is the difference x\_A − x\_B and the regression
+  has no intercept, so swapping A and B exactly flips the prediction.
+\item
+  \textbf{Model A: frozen embeddings + logistic regression.}
+  bge-small-en-v1.5 (33M parameters) embeds each headline alone; the
+  same difference features and logistic regression without intercept.
+  The encoder never sees the two headlines together.
+\item
+  \textbf{Model B: DeBERTa-v3-base cross-encoder} (184M parameters).
+  Both headlines are read as one input, so attention can compare them
+  word by word; a classification head on the first token outputs the
+  probability that the first headline won.
+\item
+  \textbf{Model C: Qwen2.5-1.5B-Instruct.} The prompt states that two
+  headlines for one story were A/B tested and asks ``Which headline got
+  more clicks? Answer with a single letter: A or B.'' The prediction is
+  read from the model's probabilities for the tokens ``A'' and ``B''. I
+  evaluate it zero-shot and after LoRA fine-tuning.
+\item
+  \textbf{Ensemble.} The equal-weight average of the DeBERTa and LoRA
+  probabilities; nothing is tuned.
+\end{itemize}
+
+The cross-encoder and the LLM are not symmetric by construction, so both
+orders are scored and averaged, where f(A, B) is the model's probability
+that the first headline wins:
+
+\[P(A \text{ wins}) = \tfrac{1}{2}\big[f(A,B) + 1 - f(B,A)\big]\]
+
+\subsection{Rewriting pipeline (Part B)}
+
+Rewriting follows a generate, filter and rerank design.
+Qwen2.5-3B-Instruct writes candidates; three filters remove bad ones; a
+click model ranks the rest.
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Generation.} The guided prompt gives the story lede and the
+  original headline with six rules: stay faithful, stay hopeful or
+  neutral, make people want to click (``hold back one key detail, or
+  speak directly to the reader''), be concrete, do not describe the
+  writer's feelings, stay under 20 words. Twenty candidates per story
+  are sampled (temperature 0.9, top-p 0.95, at most 40 new tokens).
+\item
+  \textbf{Non-negativity filter.} The candidate's VADER negative share
+  must not exceed the original's, and its compound score must be at
+  least 0.
+\item
+  \textbf{Faithfulness filter.} An NLI model (DeBERTa-v3-base trained on
+  MNLI, FEVER and ANLI) checks the candidate against the original
+  headline and lede; a contradiction probability of 0.3 or more rejects
+  it.
+\item
+  \textbf{Informativeness filter (v2 only).} At least two content words
+  shared with the story or original, no phrase from a list of clickbait
+  templates (``won't believe'', ``what happens next'', ``will leave you
+  speechless'' and similar), and ``you'' at most once.
+\item
+  \textbf{Selection and scoring.} A DeBERTa \textbf{selector} trained on
+  train + validation ranks the surviving candidates. A separate
+  \textbf{evaluator}, the Qwen LoRA model, scores only the final pick,
+  so the reported win rates do not come from the model that chose the
+  headline. The judge score is P(rewrite beats original); 0.5 means as
+  good as the original.
+\end{itemize}
+
+The original is the story's best human headline, the winner of its A/B
+test, which makes it a strong baseline. I compare a simple prompt
+(``Rewrite this news headline so it is more positive'', greedy, one
+output), the guided prompt (greedy, one output) and best-of-N reranking
+with N = 5, 10 and 20.
+
+\subsection{Training procedure and hyperparameters}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1446}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.5181}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3373}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Model
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Training setup
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+How the values were chosen
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+TF-IDF + LR & L2 logistic regression, C = 1 & C grid on validation \\
+bge-small + LR & L2 logistic regression, C = 0.01 & C grid 0.0003 to 1
+on validation; peak inside the range \\
+DeBERTa-v3-base & AdamW, lr 1e-5, weight decay 0.01, linear schedule
+with 10\% warmup, batch 16, max length 64 tokens, 3 epochs, swap
+augmentation, float32, last epoch kept & 2 learning rates × 3 seeds on
+validation (Section 4.4) \\
+Qwen2.5-1.5B + LoRA & Rank 16, alpha 32, dropout 0.05 on q, k, v, o
+projections; AdamW, lr 1e-4, 10\% warmup, batch 8 with 2 accumulation
+steps, max length 160, 1 epoch, float32 & Standard LoRA settings; one
+epoch to limit GPU time \\
+DeBERTa selector (Part B) & As DeBERTa above, trained on train +
+validation & Same as Part A \\
+\end{longtable}
+
+Swap augmentation trains the cross-encoder on both orders of every pair,
+so it cannot learn a position bias. Float32 was required: transformers 5
+loaded DeBERTa in float16 by default, which gave NaN losses and constant
+predictions. All randomness uses seed 42 (and 43, 44 for the seed
+study). GPU models were trained on Kaggle T4 GPUs; the CPU models and
+all statistics ran on a laptop.
+
+\subsection{Implementation details}
+
+The code is organised as reusable, type-hinted modules: \texttt{models/}
+holds the baselines, the embedding model and the two advanced judges
+(\texttt{advanced.py}); \texttt{src/} holds preprocessing, training
+(\texttt{python\ -m\ src.training\ -\/-model\ deberta}), evaluation,
+inference, significance tests and the rewriting checks. GPU runs used
+Kaggle notebooks with the same procedure; they save each run as it
+finishes and skip finished runs on restart, because free GPU sessions
+disconnected several times. Settings live in
+\texttt{configs/config.yaml}, and data and trained weights are kept out
+of git. Thirty-four unit tests cover the filters, pairing, the story
+split and its reproducibility, McNemar and the bootstrap, the evaluation
+metrics, fold creation, the ensemble, error sampling, the
+informativeness checks, input validation, and the forward pass, order
+symmetry, a training step and save/reload of both advanced models (on
+tiny randomly initialised networks, so they run offline in seconds).
+
+\textbf{Demo.} A Streamlit app runs on a laptop CPU with DeBERTa as the
+click model: it is about 2 points less accurate than the LoRA model but
+about 8 times smaller. It has three tabs. \textbf{Compare} shows the
+predicted winner, its confidence, each headline's negativity and the
+inference time. \textbf{Rewrite} generates candidates with Qwen2.5-0.5B
+(the experiments used the 3B model on a GPU) and shows every check per
+candidate. \textbf{Results} shows the final evaluation table, and the
+sidebar shows model size and parameter count.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.3934}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.6066}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Property
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Value
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Click model & DeBERTa-v3-base, trained on train + validation \\
+Parameters / size on disk & 184M / 746 MB \\
+Compare two headlines (laptop CPU) & about 1.6 s native, about 1 s in
+Docker \\
+Write and check 6 rewrites (Qwen2.5-0.5B, CPU) & about 50 s \\
+\end{longtable}
+
+\textbf{Docker.} The image is CPU-only (python:3.11-slim, CPU PyTorch,
+demo-only requirements). The trained model is mounted at run time rather
+than stored in the image or the repository.
+
+Building the demo exposed two problems worth reporting. The first
+default example was a training pair, which the model called with 98\%
+confidence because it had memorised it; it was replaced with a held-out
+test pair. And with the NLI check switched off, the first version still
+marked every candidate ``faithful''; the column now appears only when
+the check runs.
+
+\section{Experiments}
+
+\subsection{Experimental setup}
+
+\textbf{Metrics.} For Part A, accuracy at choosing the winning headline.
+Because every model is order-consistent, chance is 0.5, and accuracy is
+directly interpretable as how often the model agrees with real readers.
+For Part B, no single number captures quality, so I report five: the
+evaluator's judge score, the share of stories where the rewrite is
+predicted to beat the original, mean VADER negativity, the share of
+non-negative rewrites and the NLI contradiction rate, plus
+clickbait-template and ``you'' rates for the v2 analysis.
+
+\textbf{Cross-validation by story.} The validation split holds only 648
+pairs, too few to separate models a few points apart (Section 4.4). For
+model comparison I therefore ran 5-fold cross-validation on train +
+validation (3,860 pairs, 1,000 stories), with folds assigned by story
+group and balanced by number of pairs. Hyperparameters were fixed
+beforehand on the validation split and the deep models use their last
+epoch, so nothing is tuned on the scored folds. The test split was not
+touched.
+
+\textbf{Significance tests.} For two models scored on the same pairs I
+report McNemar's test and a paired bootstrap. McNemar assumes
+independent pairs, but pairs from one story share wording and outcome,
+so they are correlated. The bootstrap therefore resamples whole
+\textbf{stories} and reports a 95\% interval for the accuracy
+difference. Where the two disagree, I trust the story-level bootstrap.
+
+\textbf{Final evaluation, once.} After all choices were frozen, each
+model was retrained on all of train + validation and scored once on the
+test split and the confirmatory set. Nothing was changed after seeing
+these numbers.
+
+\subsection{Baseline comparisons and main results}
+
+Models that read the wording predict the winner far better than
+negativity does, and confirmatory accuracies match cross-validation
+within 2 points for every model, which rules out leakage or overfitting
+to the development data.
+
+\begin{figure}[t]\centering\includegraphics[width=\linewidth]{fig_accuracy.pdf}
+\caption{Accuracy at predicting the winning headline. Dots: confirmatory set (11,761 pairs) with story-level bootstrap 95\% CIs; rings: 5-fold cross-validation on train + validation. Fine-tuned models beat the negativity rule by over 20 points.}\label{fig:acc}\end{figure}
+
+Negativity alone barely beats chance at choosing between two versions of
+the same story (0.519). Every step from bag-of-words to frozen
+embeddings to models that read both headlines together adds accuracy.
+The test split (728 pairs, 176 stories) agrees with the confirmatory set
+(negativity 0.536, TF-IDF 0.646, embeddings 0.724, DeBERTa 0.751, LoRA
+0.755, ensemble 0.760) but its intervals are about ±4 points wide, so
+the confirmatory set is the main result.
+
+\begin{longtable}[]{@{}llll@{}}
+\toprule\noalign{}
+Comparison & Data & Difference (points) & 95\% CI (story bootstrap) \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+DeBERTa vs embeddings & CV & +5.2 & {[}+3.2, +7.3{]} \\
+DeBERTa vs embeddings & Confirmatory & +4.4 & {[}+3.3, +5.6{]} \\
+LoRA vs DeBERTa & CV & −0.1 & {[}−1.9, +1.6{]} \\
+LoRA vs DeBERTa & Confirmatory & +1.8 & {[}+0.8, +2.8{]} \\
+Ensemble vs DeBERTa & CV & +2.3 & {[}+1.3, +3.2{]} \\
+Ensemble vs DeBERTa & Confirmatory & +2.1 & {[}+1.6, +2.6{]} \\
+Ensemble vs LoRA & Confirmatory & +0.3 & {[}−0.6, +1.1{]} \\
+\end{longtable}
+
+The cross-encoder's advantage over frozen embeddings is significant on
+both sets (McNemar 597 vs 395 discordant pairs in CV, p \textless{}
+0.0001). The LoRA model ties DeBERTa in CV but is 1.8 points better on
+the confirmatory set. The final models were trained on about 25\% more
+data than each CV fold, which may favour the larger model; I did not
+test this. The ensemble beats DeBERTa on both sets but adds nothing
+significant over the LoRA model on new data, so the best single model is
+the LoRA LLM. The two models disagree on 21\% of CV pairs, which is why
+averaging them helped in CV.
+
+\subsection{Ablation studies}
+
+Eight ablations each change one component and keep everything else
+fixed. Part A rows are 5-fold CV accuracy on the same 3,860 pairs; Part
+B rows are the evaluator's judge score on the 176 test stories.
+Intervals are story-level bootstrap 95\% CIs of the difference.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.0253}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.5316}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1013}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.0886}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2532}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+\#
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Component
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Without
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+With
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Effect (points, 95\% CI)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+A1 & Reading both headlines together (bi- to cross-encoder) & 0.699 &
+0.752 & +5.2 {[}+3.2, +7.3{]} \\
+A2 & LoRA fine-tuning of the LLM (zero-shot to LoRA) & 0.574 & 0.753 &
++18.0 {[}+15.6, +20.4{]} \\
+A3 & Ensembling (DeBERTa alone to DeBERTa + LoRA) & 0.752 & 0.774 & +2.3
+{[}+1.3, +3.2{]} \\
+A4 & Tie-breaking in the negativity rule (all pairs to non-tied only) &
+0.531 & 0.549 & accuracy CI {[}0.522, 0.578{]} \\
+B1 & Reranking (simple prompt to best-of-20) & 0.19 & 0.38 & +19 {[}+14,
++24{]} \\
+B2 & Non-negativity filter (off to on) & & & −3.5 {[}−6.3, −1.1{]} \\
+B3 & Faithfulness filter (off to on) & & & −1.8 {[}−3.5, −0.6{]} \\
+B4 & Informativeness filter (off to on) & & & −13 {[}−17, −9{]} \\
+\end{longtable}
+
+\textbf{A1: reading both headlines together is worth 5 points.} A
+cross-encoder compares the two wordings directly; the bi-encoder only
+compares two independent summaries of meaning.
+
+\textbf{A2: fine-tuning matters far more than model size.} Zero-shot,
+the 1.5B LLM is worse than TF-IDF: its general sense of a ``good
+headline'' does not match what Upworthy readers clicked. One epoch of
+LoRA on the A/B data adds 18 points.
+
+\textbf{A3: the two strong models make different mistakes.} DeBERTa and
+the LoRA model disagree on 800 of 3,860 CV pairs (21\%), so averaging
+them helps. On the confirmatory set the gain over the LoRA model alone
+is not significant (Section 4.2).
+
+\textbf{A4: negativity is a small but real effect.} When the two
+headlines differ in negativity, the more negative one wins 54.9\% of the
+time, and the interval excludes 50\%. This agrees with Robertson et
+al.~(2023) in direction, but within a story the effect is small next to
+what wording explains.
+
+\textbf{B1 to B4: the constraints are cheap, except informativeness.}
+Being non-negative and faithful costs under 4 points of judge score each
+once there are 20 candidates to choose from. Removing clickbait costs
+13, because the judge rewards clickbait (Section 4.5).
+
+\subsection{Hyperparameter tuning and seed variance}
+
+\begin{longtable}[]{@{}lllll@{}}
+\toprule\noalign{}
+Learning rate & Seed 42 & Seed 43 & Seed 44 & Mean ± sd \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+2e-5 & 0.755 & 0.744 & 0.742 & 0.747 ± 0.007 \\
+1e-5 & 0.756 & 0.755 & 0.741 & 0.751 ± 0.008 \\
+\end{longtable}
+
+DeBERTa validation accuracy, 3 epochs, best epoch kept. Both learning
+rates give the same accuracy, but 1e-5 overfits less (training loss 0.26
+to 0.31 at epoch 3, against 0.06 to 0.11 for 2e-5) and its best epoch is
+always the last, so I fixed lr = 1e-5 and the last epoch for all later
+runs. Seeds alone move accuracy by 1.5 points, and the first single run
+(0.736) was at the low end, which is why I used several seeds before
+comparing models.
+
+On validation, DeBERTa's 3 to 4 point lead over embeddings gave McNemar
+p = 0.036 for two seeds, but the story-level bootstrap interval included
+zero for all three (for seed 42, {[}−1.2, +9.5{]}). Correlated pairs
+from the same story make McNemar overconfident. This is why model
+comparisons use 5-fold CV, where the same lead is clearly significant
+(A1).
+
+For the logistic regressions, the regularisation strength C was chosen
+by grid search on validation (TF-IDF: C = 1, validation accuracy 0.634;
+embeddings: C = 0.01, 0.713, with the peak inside the tested range
+0.0003 to 1). The LoRA settings follow common defaults (rank 16, alpha
+32) and were not tuned, to save GPU time.
+
+\subsection{Headline rewriting results}
+
+Reranking many candidates with a click model produces rewrites that are
+less negative, rarely contradict the story and beat the human winner in
+a third of stories. But the click model rewards clickbait, and removing
+clickbait costs most of that gain. All results are on the 176 test
+stories, scored by the independent evaluator.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.3860}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1228}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1228}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1228}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1228}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1228}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Method
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Judge score
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Beats original
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Negativity
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Non-negative
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Contradicted
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Original human headline & 0.50 & & 0.114 & 53\% & \\
+Simple prompt & 0.19 & 9\% & 0.051 & 90\% & 28\% \\
+Guided prompt & 0.21 & 17\% & 0.074 & 78\% & 7\% \\
+Best of 5 & 0.28 & 23\% & 0.017 & 98\% & 0.6\% \\
+Best of 10 & 0.36 & 31\% & 0.015 & 99\% & 0.6\% \\
+Best of 20 & 0.38 & 34\% & 0.014 & 99\% & 0.6\% \\
+\end{longtable}
+
+\textbf{Prompting alone fails; reranking works.} The simple ``make it
+more positive'' rewrite never sees the story and contradicts it 28\% of
+the time; it almost never beats the original. Best-of-20 reranking adds
+19 points of judge score over it. The gain flattens: going from 10 to 20
+candidates adds 2 points, which is not significant.
+
+\textbf{Good news can be competitive.} The best-of-20 rewrites have one
+eighth of the original headlines' negativity (0.014 against 0.114), 99\%
+are non-negative, and they are still predicted to beat the A/B winner in
+34\% of stories.
+
+\textbf{Clickbait creep.} The selection drifts towards curiosity-gap
+templates: 21\% of best-of-20 picks contain ``won't believe'', against
+1\% of human headlines, and 44\% start with ``You''. Part of this comes
+from my own guided prompt, which suggested holding back a detail or
+addressing the reader. But the judge amplifies it: among the best-of-20
+picks, headlines matching a template scored 0.57 on average against 0.29
+for the rest. The judges learned from 2013 to 2015 Upworthy readers, who
+did click on such headlines, and the NLI check cannot catch them because
+a vague headline contradicts nothing. This is reward over-optimisation
+(Gao et al., 2023) on a small scale.
+
+\textbf{Informativeness constraint (v2).} Applying the informativeness
+filter to the same candidates cut the template rate from 31\% to 6\%,
+raised the content words shared with the story from 1.8 to 2.4 and
+lowered ``you'' from 1.02 to 0.74 per headline, with negativity and
+contradiction unchanged. The cost is 13 points of judge score, or 23
+points on the 98 stories where the pick changed. Some templates still
+slip through (``You'll never guess'', ``Discover''), and in 26 stories
+no candidate passed every filter. Because the judge score partly
+measures clickbait, it cannot tell whether v2 is better or worse for
+readers; that needs human evaluation.
+
+\section{Error analysis}
+
+The best model's errors are mostly genuine disagreements about style,
+not noise in the labels: curiosity gaps and specificity, two styles that
+win in some stories and lose in others, account for half of them, while
+negativity explains fewer than one in ten.
+
+\subsection{Sampling and labelling}
+
+I analysed errors of the ensemble, the strongest model, using its
+out-of-fold CV predictions on train + validation so that the test and
+confirmatory sets stay untouched. From all its errors I took the 60 it
+was most confident about and 60 at random, so the sample shows both
+systematic blind spots and typical mistakes. Confidence is \textbar P(A
+wins) − 0.5\textbar{} × 2, from 0 (unsure) to 1 (certain); the confident
+sample averages 0.92 and the random sample 0.39.
+
+Each error received one main category from a fixed list of 12, defined
+before labelling (curiosity gap, more specific, length or style, reader
+address, positive won, negative won, emotional framing, near-identical
+wording, near tie, topic knowledge, looks mislabelled, other) plus a
+short note. Labels were drafted with an LLM from the two headlines,
+their CTRs and the story text, then reviewed by me against the same
+information; I changed 5 of the 120. Ten categories were used.
+
+\subsection{Quantitative breakdown}
+
+\begin{figure}[t]\centering\includegraphics[width=\linewidth]{fig_errors.pdf}
+\caption{Main category of 120 ensemble errors (60 most confident, 60 random). Style differences, not noise, cause the most confident errors.}\label{fig:err}\end{figure}
+
+Four categories cover 81\% of errors. The split by sample is
+informative. Near-identical wording and emotional framing appear only
+among the random errors, where the model was unsure: it already treats
+tiny differences as coin flips. The confident errors, by contrast, are
+almost all style categories. The model holds a strong, consistent
+preference (for example for vague teasers, or for statements over
+questions) that these particular readers did not share.
+
+The errors are not near ties either. Across all 120, the winner's CTR is
+a median 1.9 times the loser's, in both samples. The 120 errors come
+from 105 different tests, so a few stories contribute two errors from
+different pairs.
+
+\begin{longtable}[]{@{}lll@{}}
+\toprule\noalign{}
+Surface feature & Winner & Loser \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Contains a question & 22\% & 13\% \\
+Contains ``you'' or ``your'' & 29\% & 25\% \\
+Contains a digit & 13\% & 20\% \\
+First person (I, my, me) & 8\% & 18\% \\
+Mean length (words) & 14.6 & 15.5 \\
+\end{longtable}
+
+In these errors, the headline readers preferred was more often a
+question, less often in the first person, less often contained a number
+and was slightly shorter. Each of these is a cue the model
+under-weighted in the cases it got wrong.
+
+\subsection{Qualitative analysis}
+
+The examples below are real errors; percentages are CTRs, and the model
+favoured the loser in each.
+
+\textbf{Curiosity gap (32 errors).} ``There's One Huge Problem In Google
+And Facebook's Back Yard'' (1.67\%) beat ``If You Google `Poverty' This
+Video Should Come Up, For Lots Of Reasons.'' (1.03\%), with the model
+95\% confident in the loser. The winner hides what the problem is; the
+loser half-explains it. Similarly, ``Save Lives: Paint Your Nails.
+(Seriously.)'' (1.39\%) beat a headline that explained the whole idea of
+painting a thumbnail red to stop texting while driving (0.83\%).
+
+\textbf{Winner more specific (29 errors).} The mirror image: ``Hilarious
+Cartoon On The Problem Of Dictionaries'' (0.56\%) beat the teaser ``This
+Little Red Book Might \emph{Look} Adorable. But Don't Let It Fool You.''
+(0.22\%). Here the plain description won and the model preferred the
+tease. Together with the curiosity-gap errors, this shows the core
+difficulty: the model has learned that teasers often win, but nothing in
+the two headlines says when readers want the tease and when they want to
+know what they are clicking on.
+
+\textbf{Length or style (22 errors).} ``Is Being Gay A Genetic Thing?
+Let's Ask Science. Because Science Knows Stuff.'' (2.30\%) beat ``11
+Really Cool Science Things I Didn't Know About My Gay Friends' Genetic
+Code'' (1.36\%): a question beat a numbered list written in the first
+person. ``This Counter Is Showing Us The Difference Between A Middle
+Class And `Do You Want Fries With That?'\,'' (1.30\%) beat ``\ldots{} A
+Bunch Of American Families Fall Down. And Nobody Seems To Care.''
+(0.41\%): wit beat despair.
+
+\textbf{Reader address (14 errors).} ``When Did Bra Straps Become A
+Threat To Your Child's Education?'' (1.63\%) beat the joke ``\,`I Failed
+Math Because Her Bra Straps Were Showing,' Said No One Ever.'' (0.77\%).
+A direct question about the reader's own child beat a clever line about
+someone else. Reader-address errors had the highest average confidence
+of the large categories (0.78): the model is most sure, and wrong, when
+the winner makes the story about ``you''.
+
+\textbf{Negative versus positive (12 errors).} Only 5 errors were cases
+where the more negative headline won, such as ``Well, That's One Way To
+Address A Huge Issue That's Destroying America's Cities'' (0.78\%
+against 0.27\%). Seven went the other way: ``We Can Reduce Obesity And
+Heart Attacks, Have Nicer Cities, And Prevent Accidents. Let's Do It!''
+(0.23\%) beat ``This Is One Of Those Fork In The Road Moments. If We
+Make The Right Choice, We Live.'' (0.08\%). Concrete benefits beat a
+vague life-or-death frame.
+
+\textbf{Knowledge and noise (8 errors).} Two errors needed cultural
+context: a headline about a familiar brand (``If That's What Disney Is
+Teaching Kids These Days\ldots{}'', 0.81\%) beat one relying on a
+character from \emph{Boy Meets World} (0.32\%). Five pairs differed by a
+word or two (``Reach For The Tap'' against ``Reach For Tap Water'',
+1.69\% against 1.10\%, model confidence 0.08), and one result rests on
+CTRs of 0.14\% against 0.00\%, which is probably noise.
+
+\subsection{Failure modes}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Style preferences that reverse between stories.} Curiosity
+  gaps and specificity are both rewarded on average, so the model learns
+  a general preference for one and fails whenever a story calls for the
+  other. This is the largest failure mode (51\% of errors) and probably
+  needs information the pair does not contain, such as what the story is
+  about and how surprising it is.
+\item
+  \textbf{Under-weighting the reader.} Questions and ``you'' headlines
+  that put the reader in the story beat clever third-person lines more
+  often than the model expects, and this is where its confident errors
+  cluster.
+\item
+  \textbf{Over-trusting writer-centred and list headlines.} Losers were
+  twice as often in the first person (18\% against 8\%). Headlines about
+  the writer's own feelings (``I just can't stop smiling'', ``in
+  tears'') lost repeatedly in the sample.
+\item
+  \textbf{Missing world knowledge.} A few pairs turn on whether readers
+  recognise a name or reference. A 1.5B model trained on 3,000 pairs
+  cannot know which 2014 references were familiar.
+\item
+  \textbf{Irreducible noise, but little of it.} Only 6 of 120 errors
+  look like chance (near-identical wording or near-zero CTRs), so most
+  of the gap between 0.77 and 1.0 is not label noise.
+\end{enumerate}
+
+\subsection{How to improve}
+
+The failure modes suggest concrete next steps: give the model the story
+lede so it can judge when a tease is appropriate; add the surface cues
+above (question, ``you'', first person) as explicit features to test
+whether the model under-uses them; train on the full exploratory
+archive, including the pairs that were only significant at a looser
+threshold, weighted by confidence in the label; and report calibrated
+probabilities so that near-coin-flip predictions are shown as uncertain
+in the demo.
+
+\section{Discussion}
+
+\subsection{Insights}
+
+\textbf{Negativity is real but small within a story (RQ1).} Robertson et
+al.~(2023) estimate the effect of negative words across thousands of
+tests. My pairwise framing asks a different question: given two versions
+of the same story, how often does the more negative one win? The answer
+is 54.9\% when they differ, and 0.519 overall on the confirmatory set.
+Models that read the full wording reach 0.75 to 0.77. Most of what
+decides a headline test is not how negative it is but how it frames the
+story.
+
+\textbf{What wins is engagement, not doom.} The error analysis and the
+TF-IDF weights point the same way. Words linked to winning were
+narrative (``she'', ``her'', ``tell'', ``seen''); words linked to losing
+were advocacy and appeals (``help'', ``save'', ``rights'', ``we'').
+Questions, the reader, and an unresolved detail win; lecturing, the
+writer's feelings and despair lose. This is the opening for good news
+that \emph{Factfulness} hopes for: a hopeful story can win if it is told
+in an engaging way (RQ2).
+
+\textbf{Optimising for clicks finds clickbait.} Once a click model
+selects headlines, it pushes towards whatever readers clicked in 2013 to
+2015, which includes curiosity-gap templates that tell the reader
+little. Negativity and faithfulness constraints are nearly free; an
+informativeness constraint is not. A newsroom using such a tool should
+treat its click score as one signal among several, never as the
+objective.
+
+\textbf{Statistics change conclusions.} On the validation split, McNemar
+called DeBERTa significantly better than embeddings while the
+story-level bootstrap did not. With correlated pairs, an inappropriate
+test would have overstated what the data showed. Cross-validation and a
+held-out confirmatory release turned a fragile result into a firm one.
+
+\subsection{Limitations}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{One outlet, one era.} All data come from Upworthy readers in
+  2013 to 2015. What won then, including curiosity-gap headlines, may
+  not win now or for other audiences.
+\item
+  \textbf{Pairwise only.} The models say which of two headlines wins,
+  not how many clicks a headline will get, and only for pairs with a
+  significant difference.
+\item
+  \textbf{Model-based evaluation of Part B.} Rewrites are scored by a
+  click model and an NLI model, not by people. Section 4.5 shows that
+  the click model rewards clickbait, so its scores are a biased measure
+  of quality.
+\item
+  \textbf{Faithfulness is checked only for contradiction.} In the demo,
+  the NLI model rejected ``Meet A Guy Who Fixes Our Broken Immigration
+  System!'' for a story about how not to fix it (contradiction 1.00),
+  but accepted ``Meet a Diplomat Who Sells His Nation's Image'' (0.01)
+  although the diplomat is invented. Requiring entailment would catch
+  this but is too strict for short headlines.
+\item
+  \textbf{The guided prompt shaped the style.} It asked for a held-back
+  detail or direct address, which contributes to the ``You'' and
+  template rates of the rewrites.
+\item
+  \textbf{Error labels.} One reviewer labelled the 120 errors, starting
+  from LLM-drafted labels; a second independent annotator would allow an
+  agreement score.
+\item
+  \textbf{Compute.} Free GPU limits restricted the project to 1.5B and
+  3B models, three seeds for DeBERTa, one for the LLM, and no LoRA
+  hyperparameter search.
+\end{itemize}
+
+\subsection{Ethical considerations}
+
+A model that predicts clicks can be used to write more manipulative
+headlines as easily as more positive ones; my own pipeline drifted
+towards clickbait without being asked to. I therefore report the
+clickbait rate next to every win rate, and the demo shows every check
+for every candidate, ranks candidates that pass the non-negativity and
+informativeness checks first, and offers the NLI faithfulness check with
+one click. Rewriting also changes how a story is framed, so any real use
+should keep a human editor responsible for the final headline. The
+archive is public (CC BY 4.0) and contains aggregate click counts only,
+with no information about individual readers. Some headlines deal with
+sensitive topics (race, sexuality, violence); they are quoted only as
+data.
+
+\section{Conclusion and future work}
+
+Negativity is a real but small part of why one headline beats another:
+within a story, the more negative headline wins only about 55\% of the
+time, while models that read both headlines reach 0.75 to 0.77 accuracy
+on more than 11,000 unseen pairs. Reading the two headlines together and
+fine-tuning on real A/B outcomes are what matter; LLM size alone does
+not help. Good news can win: rewrites selected from 20 candidates beat
+the human A/B winner in a third of stories while being far less negative
+and faithful to the story. But a click model used as the selector drifts
+towards clickbait, and keeping headlines informative costs most of the
+predicted gain. The model's errors show why: readers sometimes want the
+tease and sometimes the facts, and the two headlines alone rarely say
+which.
+
+With more time and resources I would pursue four directions.
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Human evaluation.} Readers choose between original and
+  rewritten headlines, the only way to tell whether the informative v2
+  rewrites are worse or only score worse.
+\item
+  \textbf{A selector that cannot be gamed by clickbait.} Add the
+  informativeness checks to the selector's training objective instead of
+  filtering afterwards, and require entailment for named entities so
+  that invented details are caught.
+\item
+  \textbf{Story context.} Give the click model the lede, to address the
+  largest failure mode, and test on other outlets and years to see
+  whether curiosity gaps still work.
+\item
+  \textbf{Scale.} Train the LoRA model on the full archive with several
+  seeds, and try larger models on the university GPU servers.
+\end{enumerate}
+
+\section*{References}\small
+\addcontentsline{toc}{section}{References}
+
+\begin{itemize}
+\tightlist
+\item
+  Chakraborty, A., Paranjape, B., Kakarla, S., \& Ganguly, N. (2016).
+  Stop clickbait: Detecting and preventing clickbaits in online news
+  media. \emph{ASONAM 2016}.
+\item
+  Gao, L., Schulman, J., \& Hilton, J. (2023). Scaling laws for reward
+  model overoptimization. \emph{ICML 2023}.
+\item
+  Hagar, N., \& Diakopoulos, N. (2019). Optimizing content with A/B
+  headline testing: Changing newsroom practices. \emph{Media and
+  Communication}, 7(1), 117--127.
+\item
+  He, P., Gao, J., \& Chen, W. (2023). DeBERTaV3: Improving DeBERTa
+  using ELECTRA-style pre-training with gradient-disentangled embedding
+  sharing. \emph{ICLR 2023}.
+\item
+  Hu, E. J., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang, S.,
+  Wang, L., \& Chen, W. (2022). LoRA: Low-rank adaptation of large
+  language models. \emph{ICLR 2022}.
+\item
+  Hutto, C., \& Gilbert, E. (2014). VADER: A parsimonious rule-based
+  model for sentiment analysis of social media text. \emph{ICWSM 2014}.
+\item
+  Kuiken, J., Schuth, A., Spitters, M., \& Marx, M. (2017). Effective
+  headlines of newspaper articles in a digital environment.
+  \emph{Digital Journalism}, 5(10), 1300--1314.
+\item
+  Laban, P., Schnabel, T., Bennett, P. N., \& Hearst, M. A. (2022).
+  SummaC: Re-visiting NLI-based models for inconsistency detection in
+  summarization. \emph{Transactions of the ACL}, 10, 163--177.
+\item
+  Matias, J. N., Munger, K., Aubin Le Quere, M., \& Ebersole, C. (2021).
+  The Upworthy Research Archive, a time series of 32,487 experiments in
+  U.S. media. \emph{Scientific Data}, 8, 195.
+\item
+  Maynez, J., Narayan, S., Bohnet, B., \& McDonald, R. (2020). On
+  faithfulness and factuality in abstractive summarization. \emph{ACL
+  2020}.
+\item
+  Nogueira, R., \& Cho, K. (2019). Passage re-ranking with BERT.
+  \emph{arXiv:1901.04085}.
+\item
+  Qwen Team (2024). Qwen2.5 technical report. \emph{arXiv:2412.15115}.
+\item
+  Reimers, N., \& Gurevych, I. (2019). Sentence-BERT: Sentence
+  embeddings using Siamese BERT-networks. \emph{EMNLP 2019}.
+\item
+  Robertson, C. E., Pröllochs, N., Schwarzenegger, K., Pärnamets, P.,
+  Van Bavel, J. J., \& Feuerriegel, S. (2023). Negativity drives online
+  news consumption. \emph{Nature Human Behaviour}, 7, 812--822.
+\item
+  Rosling, H., Rosling, O., \& Rosling Rönnlund, A. (2018).
+  \emph{Factfulness: Ten reasons we're wrong about the world, and why
+  things are better than you think}. Flatiron Books.
+\item
+  Xiao, S., Liu, Z., Zhang, P., \& Muennighoff, N. (2023). C-Pack:
+  Packaged resources to advance general Chinese embedding.
+  \emph{arXiv:2309.07597}.
+\end{itemize}
+
+Code: https://github.com/bhavika-chandru/good-news-nlp
+
+\appendix
+\section*{Appendix: Use of AI tools}
+\addcontentsline{toc}{section}{Use of AI tools}
+
+I used Claude (Anthropic) as an assistant throughout the project: to
+plan the study, write and debug code, explain errors, and draft text,
+including this report. The labels for the 120-error analysis were
+drafted with an LLM and then reviewed by me; I changed 5 of the 120. I
+made the design decisions, ran every experiment, checked the results
+against the outputs, and can explain each part of the code and analysis.
+

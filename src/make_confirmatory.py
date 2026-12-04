@@ -16,7 +16,7 @@ from src.preprocessing import (build_pairs, clean_packages, keep_same_image_test
 OUT_FILE = "data/processed/pairs_confirmatory.csv"
 
 
-def norm(text) -> str:
+def norm(text: object) -> str:
     """Lower-case, single-spaced text for matching."""
     return " ".join(str(text).lower().split())
 
@@ -24,8 +24,8 @@ def norm(text) -> str:
 def drop_overlap(conf: pd.DataFrame, explo: pd.DataFrame) -> pd.DataFrame:
     """Remove confirmatory tests that share a headline or a story text with the exploratory file."""
     seen_heads = set(explo["headline"].map(norm))
-    seen_ledes = {norm(strip_html(l)) for l in explo.get("lede", pd.Series(dtype=str)) if isinstance(l, str)}
-    seen_ledes = {l for l in seen_ledes if len(l) > 30}
+    seen_ledes = {norm(strip_html(x)) for x in explo.get("lede", pd.Series(dtype=str)) if isinstance(x, str)}
+    seen_ledes = {x for x in seen_ledes if len(x) > 30}
     conf = conf.copy()
     conf["_h"] = conf["headline"].map(norm)
     conf["_l"] = conf["lede"].map(norm) if "lede" in conf else ""

@@ -141,5 +141,14 @@
 - First build failed at runtime: scikit-learn was missing from the demo requirements (used for stop words). Fixed.
 - About 1 s per comparison inside the container.
 
+## Repository restructure for the brief (4 Dec)
+- Layout now follows the required structure: `app.py` at the root (was `demo/app.py`), `models/advanced.py` (DeBERTa and LLM judges as classes), `models/utils.py`, `src/training.py` (train either model from the config: `python -m src.training --model deberta`), `src/evaluation.py` (accuracy, log loss, Brier, story bootstrap), `src/inference.py` (was `src/demo_models.py`), `notebooks/exploration.ipynb`, `notebooks/analysis.ipynb`, `data/scripts/download_data.py`, `tests/test_model.py`.
+- Training settings moved into `configs/config.yaml` (`training:` section). `src/training.py` was smoke-tested on CPU with a tiny local model; the paper's GPU numbers come from the Kaggle notebooks, which use the same procedure.
+- Demo: example inputs from held-out test pairs (with the real result), input validation (empty, no letters, over 300 characters, identical headlines), word importance by occlusion (remove one word, re-score), all variants scored in one batch.
+- Tests: 34 (was 18). `tests/test_model.py` builds tiny random DeBERTa and Qwen2 models offline to test forward pass, order symmetry, a training step and save/reload.
+- Type hints and docstrings on every public function; PEP 8 checked with pycodestyle (max line 120, `setup.cfg`).
+- Exploration notebook confirms the split: train 826 stories, val 174, test 176; A won in 50.3% of pairs.
+- Report: `report.pdf` (10 pages + references), LaTeX source in `reports/report_source/`.
+
 ## To do
-- Report, video.
+- Final check and submit (no video needed).

@@ -1,0 +1,4 @@
+variant,eval_win_vs_original,share_beating_original,template_rate,you_per_headline,shared_words,negativity,share_contradicted,words
+original_human,0.5,0.0,0.04,0.352,0.932,0.114,,15.307
+best_of_20_v1,0.379,0.335,0.307,1.023,1.773,0.014,0.006,10.864
+best_of_20_informative,0.249,0.193,0.062,0.739,2.364,0.017,0.006,10.659

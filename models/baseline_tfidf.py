@@ -4,8 +4,11 @@ Each headline becomes a TF-IDF vector. The model sees the DIFFERENCE between
 the two vectors (a minus b), so it learns which words push a headline to win.
 """
 
+from __future__ import annotations
+
 import numpy as np
 import pandas as pd
+from scipy.sparse import spmatrix
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 
@@ -17,12 +20,12 @@ def fit_vectorizer(train: pd.DataFrame) -> TfidfVectorizer:
     return vectorizer
 
 
-def pair_features(pairs: pd.DataFrame, vectorizer: TfidfVectorizer):
+def pair_features(pairs: pd.DataFrame, vectorizer: TfidfVectorizer) -> spmatrix:
     """Feature for a pair = TF-IDF(headline_a) minus TF-IDF(headline_b)."""
     return vectorizer.transform(pairs["headline_a"]) - vectorizer.transform(pairs["headline_b"])
 
 
-def train_model(X, y, C: float, seed: int = 42) -> LogisticRegression:
+def train_model(X: spmatrix | np.ndarray, y: pd.Series | np.ndarray, C: float, seed: int = 42) -> LogisticRegression:
     """Logistic regression without an intercept: swapping a and b should flip the prediction."""
     model = LogisticRegression(C=C, fit_intercept=False, max_iter=2000, random_state=seed)
     return model.fit(X, y)
